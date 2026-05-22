@@ -5,6 +5,7 @@ ArtyPlayer — fullscreen artwork slideshow for 4K display.
 Run directly or import ArtyPlayer class for HTTP API control.
 """
 
+import argparse
 import json
 import logging
 import os
@@ -20,6 +21,10 @@ import pygame
 
 CONFIG_PATH = "/Users/paulf/arty/player_config.json"
 LOG_PATH = "/Users/paulf/arty/player.log"
+
+TEST_DWELL_MIN = 5.0
+TEST_DWELL_MAX = 10.0
+TEST_TRANSITION_DURATION = 1.0
 
 DEFAULT_CONFIG = {
     "image_directory": "/Users/paulf/arty/processed",
@@ -175,15 +180,22 @@ class ArtyPlayer:
     pause(), resume(), and stop() are thread-safe for HTTP API use.
     """
 
-    def __init__(self, config_path: str = CONFIG_PATH):
+    def __init__(self, config_path: str = CONFIG_PATH, fast_mode: bool = False):
         self._log = _setup_logging()
         self._config = _load_config(config_path)
+        self._fast_mode = fast_mode
 
         self._image_dir: str = self._config["image_directory"]
         self._state_file: str = self._config["state_file"]
-        self._transition_duration: float = self._config["transition_duration_seconds"]
-        self._dwell_min: float = self._config["dwell_time_min_seconds"]
-        self._dwell_max: float = self._config["dwell_time_max_seconds"]
+
+        if fast_mode:
+            self._transition_duration = TEST_TRANSITION_DURATION
+            self._dwell_min = TEST_DWELL_MIN
+            self._dwell_max = TEST_DWELL_MAX
+        else:
+            self._transition_duration = self._config["transition_duration_seconds"]
+            self._dwell_min = self._config["dwell_time_min_seconds"]
+            self._dwell_max = self._config["dwell_time_max_seconds"]
 
         saved_state = _load_state(self._state_file)
         self._playlist, self._index = _build_deck(self._image_dir, saved_state)
@@ -328,6 +340,11 @@ class ArtyPlayer:
     # ------------------------------------------------------------------
 
     def run(self) -> None:
+        if self._fast_mode:
+            self._log.warning(
+                "FAST MODE: dwell=%.0f-%.0fs, transition=%.1fs",
+                self._dwell_min, self._dwell_max, self._transition_duration,
+            )
         self._log.info("ArtyPlayer starting up — %d images in deck", len(self._playlist))
 
         pygame.init()
@@ -423,6 +440,16 @@ class ArtyPlayer:
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    player = ArtyPlayer()
+    parser = argparse.ArgumentParser(description="ArtyPlayer — fullscreen artwork slideshow")
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help=f"Fast mode for testing: dwell {TEST_DWELL_MIN:.0f}-{TEST_DWELL_MAX:.0f}s, "
+             f"transition {TEST_TRANSITION_DURATION:.1f}s",
+    )
+    parser.add_argument("--config", default=CONFIG_PATH, help="Path to config JSON")
+    args = parser.parse_args()
+
+    player = ArtyPlayer(config_path=args.config, fast_mode=args.test)
     player.run()
     sys.exit(0)
