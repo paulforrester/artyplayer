@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Runtime files (live outside the repo under ~/arty/)
+/player_config.json
+/player_state.json
+/player.log*
+
+# macOS
+.DS_Store
