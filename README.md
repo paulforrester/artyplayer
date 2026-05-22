@@ -2,7 +2,7 @@
 
 Fullscreen artwork slideshow for a 4K TV (3840×2160) connected via HDMI to a Mac Mini.
 
-Loads processed artwork images from `~/arty/processed/`, displays them one at a time with crossfade transitions, and shuffles through the full collection before repeating.
+Loads processed artwork images from `~/arty/processed/`, displays them one at a time with configurable transitions, and shuffles through the full collection before repeating.
 
 ## Dependencies
 
@@ -19,6 +19,9 @@ python3 player.py
 # Fast mode — 5–10 second dwell, useful for testing
 python3 player.py --test
 
+# Cycle through all three transition types for visual evaluation, then exit
+python3 player.py --demo
+
 # Custom config location
 python3 player.py --config /path/to/player_config.json
 ```
@@ -33,10 +36,21 @@ On first run, `~/arty/player_config.json` is created with defaults:
 |-----|---------|-------------|
 | `image_directory` | `~/arty/processed` | Where to scan for images |
 | `state_file` | `~/arty/player_state.json` | Shuffle deck persistence |
-| `transition` | `crossfade` | Transition type |
-| `transition_duration_seconds` | `2.5` | Crossfade length |
+| `transition` | `crossfade` | Between-image transition: `crossfade`, `fade_to_black`, or `ken_burns` |
+| `transition_duration_seconds` | `2.5` | Transition length in seconds |
 | `dwell_time_min_seconds` | `180` | Min time per image |
 | `dwell_time_max_seconds` | `300` | Max time per image |
+| `ken_burns_enabled` | `false` | Apply Ken Burns motion during dwell regardless of transition type |
+
+### Transitions
+
+| Value | Between-image | During dwell |
+|-------|--------------|--------------|
+| `crossfade` | Direct alpha blend | Static (2 fps) |
+| `fade_to_black` | Fade out → black → fade in | Static (2 fps) |
+| `ken_burns` | Fade to black | Slow pan/zoom at 30 fps |
+
+`ken_burns_enabled: true` can be combined with any transition to get Ken Burns motion with a different between-image effect (e.g. crossfade + Ken Burns).
 
 ## Files
 
