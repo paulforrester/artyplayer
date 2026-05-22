@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+
+<!--
+  launchd agent for ArtyPlayer.
+
+  INSTALL:
+    cp com.arty.player.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.arty.player.plist
+
+  UNINSTALL:
+    launchctl unload ~/Library/LaunchAgents/com.arty.player.plist
+    rm ~/Library/LaunchAgents/com.arty.player.plist
+
+  CHECK STATUS:
+    launchctl list | grep arty
+
+  VIEW LOGS:
+    tail -f /Users/paulf/arty/launchd.log
+
+  NOTE: Verify the python3 path below matches `which python3` on this machine.
+  Current value: /Library/Frameworks/Python.framework/Versions/3.11/bin/python3
+-->
+
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.arty.player</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Frameworks/Python.framework/Versions/3.11/bin/python3</string>
+        <string>/Users/paulf/development/artyplayer/arty_server.py</string>
+        <string>--start-paused</string>
+    </array>
+
+    <!-- Working directory for relative file paths inside the process -->
+    <key>WorkingDirectory</key>
+    <string>/Users/paulf/arty</string>
+
+    <!-- Merge stdout and stderr into one log file -->
+    <key>StandardOutPath</key>
+    <string>/Users/paulf/arty/launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/paulf/arty/launchd.log</string>
+
+    <!-- Start on login -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart automatically if the process exits -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Throttle restarts: wait 10 s before re-launching after a crash -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+</dict>
+</plist>

@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
     "transition_duration_seconds": 4.0,
     "dwell_time_min_seconds": 180,
     "dwell_time_max_seconds": 300,
+    "api_port": 5757,
 }
 
 _SUPPORTED_EXTS = {".jpg", ".jpeg", ".png"}
@@ -183,6 +184,7 @@ class ArtyPlayer:
     def __init__(self, config_path: str = CONFIG_PATH, fast_mode: bool = False):
         self._log = _setup_logging()
         self._config = _load_config(config_path)
+        self._config_path = config_path
         self._fast_mode = fast_mode
 
         self._image_dir: str = self._config["image_directory"]
@@ -207,6 +209,11 @@ class ArtyPlayer:
         self._next_surface: pygame.Surface | None = None
         self._preload_lock = threading.Lock()
         self._preload_thread: threading.Thread | None = None
+
+        # Dwell timing (updated live by run(); read by status API)
+        self._dwell_start = 0.0
+        self._dwell_time = 0.0
+        self._force_next = threading.Event()
 
         # Control flags
         self._paused = False
@@ -377,6 +384,64 @@ class ArtyPlayer:
         with self._pause_lock:
             return self._paused
 
+    @property
+    def dwell_remaining(self) -> float:
+        """Seconds until next transition. GIL makes the float reads safe enough for status."""
+        if self._dwell_time == 0.0:
+            return 0.0
+        return max(0.0, self._dwell_time - (time.monotonic() - self._dwell_start))
+
+    @property
+    def playlist_position(self) -> int:
+        return self._index + 1
+
+    @property
+    def playlist_total(self) -> int:
+        return len(self._playlist)
+
+    def next_image(self) -> None:
+        """Skip to the next image immediately (thread-safe). Works while paused."""
+        self._force_next.set()
+
+    def update_config(self, updates: dict) -> dict:
+        """Apply runtime config updates and persist to player_config.json."""
+        _UPDATABLE = {
+            "transition": str,
+            "transition_duration_seconds": float,
+            "dwell_time_min_seconds": float,
+            "dwell_time_max_seconds": float,
+        }
+        accepted: dict = {}
+        for key, value in updates.items():
+            if key not in _UPDATABLE:
+                continue
+            cast = _UPDATABLE[key](value)
+            accepted[key] = cast
+            self._config[key] = cast
+            if key == "transition":
+                self._transition = cast
+            elif key == "transition_duration_seconds":
+                self._transition_duration = cast
+            elif key == "dwell_time_min_seconds":
+                self._dwell_min = cast
+            elif key == "dwell_time_max_seconds":
+                self._dwell_max = cast
+        if accepted:
+            with open(self._config_path, "w") as f:
+                json.dump(self._config, f, indent=2)
+        return accepted
+
+    def reset_for_restart(self) -> None:
+        """Prepare the player for a fresh run() call after stop(). Thread-safe."""
+        self._stop_event.clear()
+        self._force_next.clear()
+        self._dwell_start = 0.0
+        self._dwell_time = 0.0
+        self._current_surface = None
+        self._next_surface = None
+        with self._pause_lock:
+            self._paused = False
+
     # ------------------------------------------------------------------
     # Main loop
     # ------------------------------------------------------------------
@@ -431,6 +496,8 @@ class ArtyPlayer:
 
             dwell_time = random.uniform(self._dwell_min, self._dwell_max)
             dwell_start = time.monotonic()
+            self._dwell_time = dwell_time
+            self._dwell_start = dwell_start
             was_paused = False
 
             self._log.info(
@@ -448,23 +515,29 @@ class ArtyPlayer:
                 if self._stop_event.is_set():
                     break
 
+                # Read _force_next before the pause check so /next works while paused.
+                force_next = self._force_next.is_set()
+                if force_next:
+                    self._force_next.clear()
+
                 with self._pause_lock:
                     paused = self._paused
 
-                if paused:
+                if paused and not force_next:
                     screen.blit(self._current_surface, (0, 0))
                     pygame.display.flip()
                     clock.tick(10)
                     was_paused = True
                     continue
 
-                if was_paused:
+                if was_paused and not force_next:
                     dwell_start = time.monotonic()
+                    self._dwell_start = dwell_start
                     was_paused = False
 
                 elapsed = time.monotonic() - dwell_start
 
-                if elapsed >= dwell_time:
+                if force_next or elapsed >= dwell_time:
                     incoming = self._wait_for_preload(next_rel)
                     self._do_transition(screen, incoming, clock)
 
@@ -480,6 +553,8 @@ class ArtyPlayer:
 
                     dwell_time = random.uniform(self._dwell_min, self._dwell_max)
                     dwell_start = time.monotonic()
+                    self._dwell_time = dwell_time
+                    self._dwell_start = dwell_start
                     self._log.info(
                         "Now showing %s, dwell=%.1fs, transition=%s",
                         current_rel, dwell_time, self._transition,
@@ -487,6 +562,10 @@ class ArtyPlayer:
 
                     next_rel = self._peek_next(1)
                     self._start_preload(next_rel)
+
+                    # /next while paused: stay paused on the new image
+                    if force_next and paused:
+                        was_paused = True
 
                     if demo:
                         demo_shown += 1
