@@ -6,7 +6,6 @@ Run directly or import ArtyPlayer class for HTTP API control.
 """
 
 import argparse
-from dataclasses import dataclass
 import json
 import logging
 import os
@@ -25,31 +24,18 @@ LOG_PATH = "/Users/paulf/arty/player.log"
 
 TEST_DWELL_MIN = 5.0
 TEST_DWELL_MAX = 10.0
-TEST_TRANSITION_DURATION = 1.0
-
-KB_MAX_ZOOM = 1.08
+TEST_TRANSITION_DURATION = 2.0
 
 DEFAULT_CONFIG = {
     "image_directory": "/Users/paulf/arty/processed",
     "state_file": "/Users/paulf/arty/player_state.json",
     "transition": "crossfade",
-    "transition_duration_seconds": 2.5,
+    "transition_duration_seconds": 4.0,
     "dwell_time_min_seconds": 180,
     "dwell_time_max_seconds": 300,
-    "ken_burns_enabled": False,
 }
 
 _SUPPORTED_EXTS = {".jpg", ".jpeg", ".png"}
-
-
-@dataclass
-class _KBParams:
-    zoom_start: float
-    zoom_end: float
-    pan_x_start: float   # normalised [-1, 1]
-    pan_y_start: float
-    pan_x_end: float
-    pan_y_end: float
 
 
 # ---------------------------------------------------------------------------
@@ -202,10 +188,6 @@ class ArtyPlayer:
         self._image_dir: str = self._config["image_directory"]
         self._state_file: str = self._config["state_file"]
         self._transition: str = self._config.get("transition", "crossfade")
-        self._use_ken_burns: bool = (
-            bool(self._config.get("ken_burns_enabled", False))
-            or self._transition == "ken_burns"
-        )
 
         if fast_mode:
             self._transition_duration = TEST_TRANSITION_DURATION
@@ -305,48 +287,6 @@ class ArtyPlayer:
         return surface
 
     # ------------------------------------------------------------------
-    # Ken Burns
-    # ------------------------------------------------------------------
-
-    def _pick_kb_params(self) -> _KBParams:
-        return _KBParams(
-            zoom_start=random.uniform(1.0, KB_MAX_ZOOM),
-            zoom_end=random.uniform(1.0, KB_MAX_ZOOM),
-            pan_x_start=random.uniform(-1.0, 1.0),
-            pan_y_start=random.uniform(-1.0, 1.0),
-            pan_x_end=random.uniform(-1.0, 1.0),
-            pan_y_end=random.uniform(-1.0, 1.0),
-        )
-
-    def _render_kb_frame(
-        self, source: pygame.Surface, t: float, params: _KBParams
-    ) -> pygame.Surface:
-        """
-        Return a new screen-sized surface showing source at the Ken Burns
-        position for normalised time t in [0, 1].
-
-        A subsurface crop is scaled up — no per-frame full-surface copy.
-        source is never modified.
-        """
-        zoom = params.zoom_start + t * (params.zoom_end - params.zoom_start)
-        pan_x = params.pan_x_start + t * (params.pan_x_end - params.pan_x_start)
-        pan_y = params.pan_y_start + t * (params.pan_y_end - params.pan_y_start)
-
-        # Window into source (smaller window = more zoom)
-        src_w = max(1, int(self._screen_w / zoom))
-        src_h = max(1, int(self._screen_h / zoom))
-        margin_x = (self._screen_w - src_w) // 2
-        margin_y = (self._screen_h - src_h) // 2
-
-        rect_x = margin_x + int(margin_x * pan_x)
-        rect_y = margin_y + int(margin_y * pan_y)
-        rect_x = max(0, min(rect_x, self._screen_w - src_w))
-        rect_y = max(0, min(rect_y, self._screen_h - src_h))
-
-        sub = source.subsurface(pygame.Rect(rect_x, rect_y, src_w, src_h))
-        return pygame.transform.scale(sub, (self._screen_w, self._screen_h))
-
-    # ------------------------------------------------------------------
     # Transitions
     # ------------------------------------------------------------------
 
@@ -401,10 +341,7 @@ class ArtyPlayer:
     def _do_transition(
         self, screen: pygame.Surface, incoming: pygame.Surface, clock: pygame.time.Clock
     ) -> None:
-        """Dispatch to the configured between-image transition."""
-        # "ken_burns" selects fade_to_black as the between-image transition
-        effective = "fade_to_black" if self._transition == "ken_burns" else self._transition
-        if effective == "fade_to_black":
+        if self._transition == "fade_to_black":
             self._fade_to_black(screen, incoming, clock)
         else:
             self._crossfade(screen, incoming, clock)
@@ -446,18 +383,17 @@ class ArtyPlayer:
 
     def run(self, demo: bool = False) -> None:
         # --- Demo mode setup ---
-        _DEMO_TRANSITIONS = ["crossfade", "fade_to_black", "ken_burns"]
+        _DEMO_TRANSITIONS = ["crossfade", "fade_to_black"]
         _DEMO_IMAGES_PER = 3
         demo_t_idx = 0
-        demo_count = 0  # images shown in current transition block
-        demo_shown = 0  # total images shown in demo
+        demo_count = 0
+        demo_shown = 0
 
         if demo:
             self._dwell_min = TEST_DWELL_MIN
             self._dwell_max = TEST_DWELL_MAX
             self._transition_duration = TEST_TRANSITION_DURATION
             self._transition = _DEMO_TRANSITIONS[0]
-            self._use_ken_burns = self._transition == "ken_burns"
             print(f"\n[DEMO] Transition: {self._transition}", flush=True)
 
         if self._fast_mode and not demo:
@@ -467,12 +403,12 @@ class ArtyPlayer:
             )
 
         self._log.info(
-            "ArtyPlayer starting — %d images, transition=%s, ken_burns=%s",
-            len(self._playlist), self._transition, self._use_ken_burns,
+            "ArtyPlayer starting — %d images, transition=%s",
+            len(self._playlist), self._transition,
         )
 
         pygame.init()
-        screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN, vsync=1)
         self._screen_w, self._screen_h = screen.get_size()
         self._log.info("Display initialised at %dx%d", self._screen_w, self._screen_h)
 
@@ -493,10 +429,8 @@ class ArtyPlayer:
             next_rel = self._peek_next(1)
             self._start_preload(next_rel)
 
-            kb_params = self._pick_kb_params() if self._use_ken_burns else None
             dwell_time = random.uniform(self._dwell_min, self._dwell_max)
             dwell_start = time.monotonic()
-            last_frame = self._current_surface  # what's currently on-screen (for pause freeze)
             was_paused = False
 
             self._log.info(
@@ -518,26 +452,19 @@ class ArtyPlayer:
                     paused = self._paused
 
                 if paused:
-                    screen.blit(last_frame, (0, 0))
+                    screen.blit(self._current_surface, (0, 0))
                     pygame.display.flip()
                     clock.tick(10)
                     was_paused = True
                     continue
 
                 if was_paused:
-                    # Restart dwell timer on resume
                     dwell_start = time.monotonic()
                     was_paused = False
 
                 elapsed = time.monotonic() - dwell_start
 
                 if elapsed >= dwell_time:
-                    # Capture final KB frame as the outgoing surface for the transition
-                    if self._use_ken_burns and kb_params is not None:
-                        self._current_surface = self._render_kb_frame(
-                            self._current_surface, 1.0, kb_params
-                        )
-
                     incoming = self._wait_for_preload(next_rel)
                     self._do_transition(screen, incoming, clock)
 
@@ -547,12 +474,10 @@ class ArtyPlayer:
                     self._advance()
                     current_rel = self._playlist[self._index]
                     self._current_surface = incoming
-                    last_frame = incoming
 
                     screen.blit(self._current_surface, (0, 0))
                     pygame.display.flip()
 
-                    kb_params = self._pick_kb_params() if self._use_ken_burns else None
                     dwell_time = random.uniform(self._dwell_min, self._dwell_max)
                     dwell_start = time.monotonic()
                     self._log.info(
@@ -563,7 +488,6 @@ class ArtyPlayer:
                     next_rel = self._peek_next(1)
                     self._start_preload(next_rel)
 
-                    # Demo: advance transition block after N images
                     if demo:
                         demo_shown += 1
                         demo_count += 1
@@ -574,23 +498,12 @@ class ArtyPlayer:
                             demo_count = 0
                             demo_t_idx += 1
                             self._transition = _DEMO_TRANSITIONS[demo_t_idx]
-                            self._use_ken_burns = self._transition == "ken_burns"
-                            kb_params = self._pick_kb_params() if self._use_ken_burns else None
                             print(f"\n[DEMO] Transition: {self._transition}", flush=True)
 
                 else:
-                    # Dwell rendering
-                    if self._use_ken_burns and kb_params is not None:
-                        t = elapsed / dwell_time
-                        frame = self._render_kb_frame(self._current_surface, t, kb_params)
-                        screen.blit(frame, (0, 0))
-                        last_frame = frame
-                        clock.tick(30)
-                    else:
-                        screen.blit(self._current_surface, (0, 0))
-                        last_frame = self._current_surface
-                        clock.tick(2)
+                    screen.blit(self._current_surface, (0, 0))
                     pygame.display.flip()
+                    clock.tick(10)
 
         except Exception as exc:
             self._log.exception("Unexpected error in display loop: %s", exc)
@@ -617,7 +530,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="Cycle through all three transition types (crossfade, fade_to_black, ken_burns), "
+        help="Cycle through both transition types (crossfade, fade_to_black), "
              f"{3} images each, then exit",
     )
     parser.add_argument("--config", default=CONFIG_PATH, help="Path to config JSON")

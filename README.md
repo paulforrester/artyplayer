@@ -19,7 +19,7 @@ python3 player.py
 # Fast mode — 5–10 second dwell, useful for testing
 python3 player.py --test
 
-# Cycle through all three transition types for visual evaluation, then exit
+# Cycle through both transition types for visual evaluation, then exit
 python3 player.py --demo
 
 # Custom config location
@@ -36,21 +36,17 @@ On first run, `~/arty/player_config.json` is created with defaults:
 |-----|---------|-------------|
 | `image_directory` | `~/arty/processed` | Where to scan for images |
 | `state_file` | `~/arty/player_state.json` | Shuffle deck persistence |
-| `transition` | `crossfade` | Between-image transition: `crossfade`, `fade_to_black`, or `ken_burns` |
-| `transition_duration_seconds` | `2.5` | Transition length in seconds |
+| `transition` | `crossfade` | Between-image transition: `crossfade` or `fade_to_black` |
+| `transition_duration_seconds` | `4.0` | Transition length in seconds |
 | `dwell_time_min_seconds` | `180` | Min time per image |
 | `dwell_time_max_seconds` | `300` | Max time per image |
-| `ken_burns_enabled` | `false` | Apply Ken Burns motion during dwell regardless of transition type |
 
 ### Transitions
 
-| Value | Between-image | During dwell |
-|-------|--------------|--------------|
-| `crossfade` | Direct alpha blend | Static (2 fps) |
-| `fade_to_black` | Fade out → black → fade in | Static (2 fps) |
-| `ken_burns` | Fade to black | Slow pan/zoom at 30 fps |
-
-`ken_burns_enabled: true` can be combined with any transition to get Ken Burns motion with a different between-image effect (e.g. crossfade + Ken Burns).
+| Value | Effect |
+|-------|--------|
+| `crossfade` | Direct alpha blend from current to next image |
+| `fade_to_black` | Current fades to black, next fades in from black |
 
 ## Files
 
