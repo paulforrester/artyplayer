@@ -19,6 +19,29 @@
   VIEW LOGS:
     tail -f /Users/paulf/arty/launchd.log
 
+  GET THE SCREEN BACK WITHOUT NETWORK/SSH ACCESS:
+    Press Esc on the keyboard attached to this Mac. This is handled inside
+    player.py's own event loop — it does NOT need the Flask API or launchd,
+    so it still works if the network is down or you're mid-way through
+    debugging an HDMI/display issue. It instantly shrinks the fullscreen
+    window down to a small "paused" window and stops drawing artwork, with
+    no confirmation dialog. Press Esc again (after clicking the small
+    window to give it focus) to give the screen back to ArtyPlayer.
+    Left/Right arrow keys go to the previous/next image (same as
+    POST /next) and also work locally without the API.
+
+    This does NOT stop the process or unload the LaunchAgent — KeepAlive
+    will NOT relaunch it, and the Flask API on port 5757 stays up the whole
+    time. To actually stop ArtyPlayer, use one of:
+      curl -X POST http://localhost:5757/stop
+      launchctl unload ~/Library/LaunchAgents/com.arty.player.plist
+
+  NOTE on --start-paused (below): as of 2026-09-10 this means the player
+  does NOT claim the screen at launch at all — it starts in the same small
+  released window Esc produces, not a fullscreen window frozen on the
+  first image. Press Esc, or POST /start, once you're ready for the
+  display to actually show ArtyPlayer.
+
   NOTE: Verify the python3 path below matches `which python3` on this machine.
   Current value: /Library/Frameworks/Python.framework/Versions/3.11/bin/python3
 -->
@@ -50,9 +73,14 @@
     <key>RunAtLoad</key>
     <true/>
 
-    <!-- Restart automatically if the process exits -->
+    <!-- Restart if the process crashes, but NOT after a clean exit (status 0):
+         a macOS Restart/Shut Down or Cmd-Q makes ArtyPlayer exit cleanly, and
+         relaunching it then would block the reboot. -->
     <key>KeepAlive</key>
-    <true/>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
 
     <!-- Throttle restarts: wait 10 s before re-launching after a crash -->
     <key>ThrottleInterval</key>

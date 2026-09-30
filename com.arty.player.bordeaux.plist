@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+
+<!--
+  launchd agent for ArtyPlayer — bordeaux instance.
+
+  Generated from artyplayer/com.arty.player.plist for this host: python
+  interpreter points at the project's own .venv (not a system/framework
+  python3), and paths use the "paul" account on bordeaux rather than
+  "paulf" on the dev machine.
+
+  INSTALL:
+    cp com.arty.player.bordeaux.plist ~/Library/LaunchAgents/com.arty.player.plist
+    launchctl load ~/Library/LaunchAgents/com.arty.player.plist
+
+  UNINSTALL:
+    launchctl unload ~/Library/LaunchAgents/com.arty.player.plist
+    rm ~/Library/LaunchAgents/com.arty.player.plist
+
+  CHECK STATUS:
+    launchctl list | grep arty
+
+  VIEW LOGS:
+    tail -f /Users/paul/arty/launchd.log
+
+  GET THE SCREEN BACK WITHOUT NETWORK/SSH ACCESS:
+    Press Esc on the keyboard attached to this Mac. Handled inside
+    player.py's own event loop — no Flask API or launchd needed, so it
+    still works if the network is down or you're debugging a display/HDMI
+    issue. Instantly shrinks the window down to a small "paused" window
+    and stops drawing, no confirmation dialog. Press Esc again (click the
+    small window first to give it focus) to give the screen back to
+    ArtyPlayer. Left/Right arrow keys go to the previous/next image
+    (same as POST /next), and also work locally without the API.
+
+    None of this stops the process or unloads the LaunchAgent — KeepAlive
+    will NOT relaunch it, and the Flask API on port 5757 stays up the
+    whole time. To actually stop ArtyPlayer:
+      curl -X POST http://localhost:5757/stop
+      launchctl unload ~/Library/LaunchAgents/com.arty.player.plist
+
+  NOTE on --start-paused (below): as of 2026-09-10 this means the player
+  does NOT claim the screen at launch at all — it starts in the same
+  small released window Esc produces, not a fullscreen window frozen on
+  the first image (that was the behavior through 2026-09-09, and it's
+  exactly the "takes over the display too aggressively" problem this was
+  meant to avoid, just moved to startup). Press Esc, or POST /start,
+  once you're ready for the TV to actually show ArtyPlayer.
+-->
+
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.arty.player</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/paul/development/artyplayer/.venv/bin/python3</string>
+        <string>/Users/paul/development/artyplayer/arty_server.py</string>
+        <string>--start-paused</string>
+    </array>
+
+    <!-- Working directory for relative file paths inside the process -->
+    <key>WorkingDirectory</key>
+    <string>/Users/paul/arty</string>
+
+    <!-- Merge stdout and stderr into one log file -->
+    <key>StandardOutPath</key>
+    <string>/Users/paul/arty/launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/paul/arty/launchd.log</string>
+
+    <!-- Start on login -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart if the process crashes, but NOT after a clean exit (status 0):
+         a macOS Restart/Shut Down or Cmd-Q makes ArtyPlayer exit cleanly, and
+         relaunching it then would block the reboot. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- Throttle restarts: wait 10 s before re-launching after a crash -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+</dict>
+</plist>
